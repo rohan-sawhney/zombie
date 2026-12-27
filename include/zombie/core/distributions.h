@@ -21,6 +21,12 @@ public:
     static float regularizationForPoissonKernel(float r) {
         return 1.0f;
     }
+
+    // returns regularization for both the Green's function and Poisson Kernel
+    static void regularizationForGreensFnAndPoissonKernel(float r, float& regG, float& regP) {
+        regG = regularizationForGreensFn(r);
+        regP = regularizationForPoissonKernel(r);
+    }
 };
 
 template <>
@@ -36,6 +42,12 @@ public:
         // source: https://epubs.siam.org/doi/abs/10.1137/S0036142999362845
         return 1.0f - std::exp(-r*r);
     }
+
+    // returns regularization for both the Green's function and Poisson Kernel
+    static void regularizationForGreensFnAndPoissonKernel(float r, float& regG, float& regP) {
+        regG = 1.0f;
+        regP = 1.0f - std::exp(-r*r);
+    }
 };
 
 template <>
@@ -50,7 +62,15 @@ public:
     // returns regularization for the Poisson Kernel
     static float regularizationForPoissonKernel(float r) {
         // source: https://arxiv.org/pdf/1508.00265.pdf
-        return std::erf(r) - 2.0f*r*std::exp(-r*r)/std::sqrt(M_PI);
+        static constexpr float twoOverSqrtPi = 1.12837916709551257390f;
+        return std::erf(r) - twoOverSqrtPi*r*std::exp(-r*r);
+    }
+
+    // returns regularization for both the Green's function and Poisson Kernel
+    static void regularizationForGreensFnAndPoissonKernel(float r, float& regG, float& regP) {
+        static constexpr float twoOverSqrtPi = 1.12837916709551257390f;
+        regG = std::erf(r);
+        regP = regG - twoOverSqrtPi*r*std::exp(-r*r);
     }
 };
 
@@ -89,6 +109,22 @@ public:
     // evaluates the gradient of the Poisson Kernel
     virtual Vector<DIM> poissonKernelGradient(float r, const Vector<DIM>& y, const Vector<DIM>& n) const {
         return Vector<DIM>::Zero();
+    }
+
+    // evaluates the Green's function and its gradient simultaneously
+    virtual void evaluateAndGradient(float r, const Vector<DIM>& y,
+                                     float& G, Vector<DIM>& dG) const {
+        G = this->evaluate(r);
+        dG = this->gradient(r, y);
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously
+    virtual void evaluateAll(float r, const Vector<DIM>& y, const Vector<DIM>& n,
+                             float& G, float& P, Vector<DIM>& dG, Vector<DIM>& dP) const {
+        G = this->evaluate(r);
+        P = this->poissonKernel(r, y, n);
+        dG = this->gradient(r, y);
+        dP = this->poissonKernelGradient(r, y, n);
     }
 
     // evaluates the Green's function
@@ -164,6 +200,58 @@ public:
 
         return (n - 2.0f*(n.dot(xy)/r2)*xy)/(2.0f*M_PI*r2);
     }
+
+    // evaluates the Green's function and its gradient simultaneously from squared distance
+    void evaluateAndGradientFromDist2(float r2, const Vector2& y, float& G, Vector2& dG) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector2 xy = x - y;
+        float invTwoPiR2 = invTwoPi/r2;
+
+        G = -std::log(r2)*invFourPi;
+        dG = -xy*invTwoPiR2;
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously from squared distance
+    void evaluateAllFromDist2(float r2, const Vector2& y, const Vector2& n,
+                              float& G, float& P, Vector2& dG, Vector2& dP) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector2 xy = x - y;
+        float invR2 = 1.0f/r2;
+        float invTwoPiR2 = invTwoPi*invR2;
+        float nDotXy = n.dot(xy);
+
+        G = -std::log(r2)*invFourPi;
+        P = nDotXy*invTwoPiR2;
+        dG = -xy*invTwoPiR2;
+        dP = (n - (2.0f*nDotXy*invR2)*xy)*invTwoPiR2;
+    }
+
+    // evaluates the Green's function and its gradient simultaneously
+    void evaluateAndGradient(float r, const Vector2& y, float& G, Vector2& dG) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
+        Vector2 xy = x - y;
+        float invTwoPiR2 = invTwoPi/(r*r);
+
+        G = -std::log(r)*invTwoPi;
+        dG = -xy*invTwoPiR2;
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously
+    void evaluateAll(float r, const Vector2& y, const Vector2& n,
+                     float& G, float& P, Vector2& dG, Vector2& dP) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
+        Vector2 xy = x - y;
+        float invR2 = 1.0f/(r*r);
+        float invTwoPiR2 = invTwoPi*invR2;
+        float nDotXy = n.dot(xy);
+
+        G = -std::log(r)*invTwoPi;
+        P = nDotXy*invTwoPiR2;
+        dG = -xy*invTwoPiR2;
+        dP = (n - (2.0f*nDotXy*invR2)*xy)*invTwoPiR2;
+    }
 };
 
 template <>
@@ -200,6 +288,65 @@ public:
         float r3 = r*r*r;
 
         return (n - 3.0f*(n.dot(xy)/r2)*xy)/(4.0f*M_PI*r3);
+    }
+
+    // evaluates the Green's function and its gradient simultaneously from squared distance
+    void evaluateAndGradientFromDist2(float r2, const Vector3& y, float& G, Vector3& dG) const {
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector3 xy = x - y;
+        float r = std::sqrt(r2);
+        float invR2 = 1.0f/r2;
+        float invFourPiR = invFourPi*(r*invR2);
+        float invFourPiR3 = invFourPiR*invR2;
+
+        G = invFourPiR;
+        dG = -xy*invFourPiR3;
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously from squared distance
+    void evaluateAllFromDist2(float r2, const Vector3& y, const Vector3& n,
+                              float& G, float& P, Vector3& dG, Vector3& dP) const {
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector3 xy = x - y;
+        float r = std::sqrt(r2);
+        float invR2 = 1.0f/r2;
+        float invFourPiR = invFourPi*(r*invR2);
+        float invFourPiR3 = invFourPiR*invR2;
+        float nDotXy = n.dot(xy);
+
+        G = invFourPiR;
+        P = nDotXy*invFourPiR3;
+        dG = -xy*invFourPiR3;
+        dP = (n - (3.0f*nDotXy*invR2)*xy)*invFourPiR3;
+    }
+
+    // evaluates the Green's function and its gradient simultaneously
+    void evaluateAndGradient(float r, const Vector3& y, float& G, Vector3& dG) const {
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector3 xy = x - y;
+        float invR = 1.0f/r;
+        float invFourPiR = invFourPi*invR;
+        float invFourPiR3 = invFourPiR*(invR*invR);
+
+        G = invFourPiR;
+        dG = -xy*invFourPiR3;
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously
+    void evaluateAll(float r, const Vector3& y, const Vector3& n,
+                     float& G, float& P, Vector3& dG, Vector3& dP) const {
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector3 xy = x - y;
+        float invR = 1.0f/r;
+        float invR2 = invR*invR;
+        float invFourPiR = invFourPi*invR;
+        float invFourPiR3 = invFourPiR*invR2;
+        float nDotXy = n.dot(xy);
+
+        G = invFourPiR;
+        P = nDotXy*invFourPiR3;
+        dG = -xy*invFourPiR3;
+        dP = (n - (3.0f*nDotXy*invR2)*xy)*invFourPiR3;
     }
 };
 
@@ -250,17 +397,62 @@ public:
 
     // evaluates the gradient of the Poisson Kernel
     Vector2 poissonKernelGradient(float r, const Vector2& y, const Vector2& n) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
         Vector2 xy = x - y;
         float r2 = r*r;
         float mur = r*sqrtLambda;
-        float K0mur = bessel::bessk0(mur);
-        float K1mur = bessel::bessk1(mur);
-        float K2mur = bessel::bessk(2, mur);
+        double k0, k1;
+        bessel::bessk01(mur, k0, k1);
+        float K0mur = static_cast<float>(k0);
+        float K1mur = static_cast<float>(k1);
+        float K2mur = static_cast<float>(k0 + (2.0/static_cast<double>(mur))*k1);
         float lambda = sqrtLambda*sqrtLambda;
         float Qr1 = sqrtLambda*K1mur;
-        float Qr2 = lambda*(K0mur + K2mur)/2.0f;
+        float Qr2 = 0.5f*lambda*(K0mur + K2mur);
 
-        return (n*Qr1 - (n.dot(xy)/r2)*(Qr1 + r*Qr2)*xy)/(2.0f*M_PI*r);
+        return (n*Qr1 - (n.dot(xy)/r2)*(Qr1 + r*Qr2)*xy)*(invTwoPi/r);
+    }
+
+    // evaluates the Green's function and its gradient simultaneously
+    void evaluateAndGradient(float r, const Vector2& y, float& G, Vector2& dG) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
+        Vector2 xy = x - y;
+        float mur = r*sqrtLambda;
+        double k0, k1;
+        bessel::bessk01(mur, k0, k1);
+        float K0mur = static_cast<float>(k0);
+        float K1mur = static_cast<float>(k1);
+        float Qr = sqrtLambda*K1mur;
+        float invTwoPiR = invTwoPi/r;
+
+        G = K0mur*invTwoPi;
+        dG = -xy*(Qr*invTwoPiR);
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously
+    void evaluateAll(float r, const Vector2& y, const Vector2& n,
+                     float& G, float& P, Vector2& dG, Vector2& dP) const {
+        static constexpr float invTwoPi = static_cast<float>(1.0/(2.0*M_PI));
+        Vector2 xy = x - y;
+        float invR = 1.0f/r;
+        float invR2 = invR*invR;
+        float mur = r*sqrtLambda;
+        double k0, k1;
+        bessel::bessk01(mur, k0, k1);
+        float K0mur = static_cast<float>(k0);
+        float K1mur = static_cast<float>(k1);
+        float K2mur = static_cast<float>(k0 + (2.0/static_cast<double>(mur))*k1);
+        float lambda = sqrtLambda*sqrtLambda;
+        float Qr1 = sqrtLambda*K1mur;
+        float Qr2 = 0.5f*lambda*(K0mur + K2mur);
+        float invTwoPiR = invTwoPi*invR;
+        float Qr1InvTwoPiR = Qr1*invTwoPiR;
+        float nDotXy = n.dot(xy);
+
+        G = K0mur*invTwoPi;
+        P = nDotXy*Qr1InvTwoPiR;
+        dG = -xy*Qr1InvTwoPiR;
+        dP = (n*Qr1 - (nDotXy*invR2)*(Qr1 + r*Qr2)*xy)*invTwoPiR;
     }
 
     // members
@@ -314,6 +506,42 @@ public:
         float Qr2 = sqrtLambda*expmur/mur;
 
         return (n*Qr1 - (n.dot(xy)/r2)*(2.0f*Qr1 + Qr2)*xy)/(4.0f*M_PI*r2);
+    }
+
+    // evaluates the Green's function and its gradient simultaneously
+    void evaluateAndGradient(float r, const Vector3& y, float& G, Vector3& dG) const {
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector3 xy = x - y;
+        float invR = 1.0f/r;
+        float mur = r*sqrtLambda;
+        float expmur = std::exp(-mur);
+        float invFourPiR = invFourPi*invR;
+        float Qr = sqrtLambda*expmur + expmur*invR;
+
+        G = expmur*invFourPiR;
+        dG = -xy*(Qr*invFourPiR*invR);
+    }
+
+    // evaluates the Green's function, Poisson Kernel, and their gradients simultaneously
+    void evaluateAll(float r, const Vector3& y, const Vector3& n,
+                     float& G, float& P, Vector3& dG, Vector3& dP) const {
+        static constexpr float invFourPi = static_cast<float>(1.0/(4.0*M_PI));
+        Vector3 xy = x - y;
+        float invR = 1.0f/r;
+        float invR2 = invR*invR;
+        float mur = r*sqrtLambda;
+        float expmur = std::exp(-mur);
+        float invFourPiR = invFourPi*invR;
+        float invFourPiR2 = invFourPiR*invR;
+        float Qr2 = expmur*invR;
+        float Qr1 = sqrtLambda*expmur + Qr2;
+        float Qr1InvFourPiR2 = Qr1*invFourPiR2;
+        float nDotXy = n.dot(xy);
+
+        G = expmur*invFourPiR;
+        P = nDotXy*Qr1InvFourPiR2;
+        dG = -xy*Qr1InvFourPiR2;
+        dP = (n*Qr1 - (nDotXy*invR2)*(2.0f*Qr1 + Qr2)*xy)*invFourPiR2;
     }
 
     // members

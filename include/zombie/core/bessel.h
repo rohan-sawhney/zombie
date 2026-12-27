@@ -342,6 +342,43 @@ inline double bessk1( double x )
    return ans;
 }
 
+inline void bessk01( double x, double& k0, double& k1 )
+/*------------------------------------------------------------*/
+/* PURPOSE: Simultaneously evaluate modified Bessel functions */
+/*          K0(x) and K1(x) at input x, sharing common        */
+/*          transcendental and polynomial setup.              */
+/*------------------------------------------------------------*/
+{
+   if (x > 0.0 && x <= 2.0) {
+      double t = x/3.75;
+      double t2 = t*t;
+      double i0 = 1.0+t2*(3.5156229+t2*(3.0899424+t2*(1.2067492
+         +t2*(0.2659732+t2*(0.360768e-1+t2*0.45813e-2)))));
+      double i1 = x*(0.5+t2*(0.87890594+t2*(0.51498869+t2*(0.15084934
+         +t2*(0.2658733e-1+t2*(0.301532e-2+t2*0.32411e-3))))));
+      double y = x*x/4.0;
+      double lx = log(x/2.0);
+      k0 = (-lx*i0)+(-0.57721566+y*(0.42278420
+         +y*(0.23069756+y*(0.3488590e-1+y*(0.262698e-2
+         +y*(0.10750e-3+y*0.74e-5))))));
+      k1 = (lx*i1)+(1.0/x)*(1.0+y*(0.15443144
+         +y*(-0.67278579+y*(-0.18156897+y*(-0.1919402e-1
+         +y*(-0.110404e-2+y*(-0.4686e-4)))))));
+   } else if (x > 2.0) {
+      double y = 2.0/x;
+      double scale = exp(-x)/sqrt(x);
+      k0 = scale*(1.25331414+y*(-0.7832358e-1
+         +y*(0.2189568e-1+y*(-0.1062446e-1+y*(0.587872e-2
+         +y*(-0.251540e-2+y*0.53208e-3))))));
+      k1 = scale*(1.25331414+y*(0.23498619
+         +y*(-0.3655620e-1+y*(0.1504268e-1+y*(-0.780353e-2
+         +y*(0.325614e-2+y*(-0.68245e-3)))))));
+   } else {
+      k0 = bessk0(x);
+      k1 = bessk1(x);
+   }
+}
+
 inline double bessk( int n, double x )
 /*------------------------------------------------------------*/
 /* PURPOSE: Evaluate modified Bessel function Kn(x) and n >= 0*/
