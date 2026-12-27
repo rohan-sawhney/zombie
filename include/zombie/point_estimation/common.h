@@ -224,23 +224,66 @@ public:
     // adds solution estimate to running sum
     void addSolutionEstimate(const T& estimate) {
         nSolutionEstimates += 1;
-        update(estimate, solutionMean, solutionM2, nSolutionEstimates);
+        update(estimate, solutionMean, solutionM2, 1.0f/static_cast<float>(nSolutionEstimates));
     }
 
     // adds gradient estimate to running sum
     void addGradientEstimate(const T *boundaryEstimate, const T *sourceEstimate) {
         nGradientEstimates += 1;
+        float invN = 1.0f/static_cast<float>(nGradientEstimates);
         for (int i = 0; i < DIM; i++) {
             update(boundaryEstimate[i] + sourceEstimate[i], gradientMean[i],
-                   gradientM2[i], nGradientEstimates);
+                   gradientM2[i], invN);
         }
     }
 
     // adds gradient estimate to running sum
     void addGradientEstimate(const T *estimate) {
         nGradientEstimates += 1;
+        float invN = 1.0f/static_cast<float>(nGradientEstimates);
         for (int i = 0; i < DIM; i++) {
-            update(estimate[i], gradientMean[i], gradientM2[i], nGradientEstimates);
+            update(estimate[i], gradientMean[i], gradientM2[i], invN);
+        }
+    }
+
+    // adds solution and gradient estimates simultaneously, sharing the reciprocal count when equal
+    void addSolutionAndGradientEstimate(const T& solutionEstimate, const T *gradientEstimate) {
+        nSolutionEstimates += 1;
+        nGradientEstimates += 1;
+        float invSolN = 1.0f/static_cast<float>(nSolutionEstimates);
+        float invGradN = (nGradientEstimates == nSolutionEstimates) ?
+                         invSolN : 1.0f/static_cast<float>(nGradientEstimates);
+        update(solutionEstimate, solutionMean, solutionM2, invSolN);
+        for (int i = 0; i < DIM; i++) {
+            update(gradientEstimate[i], gradientMean[i], gradientM2[i], invGradN);
+        }
+    }
+
+    // adds solution and gradient estimates using a caller-supplied reciprocal count
+    void addSolutionAndGradientEstimateWithInvN(const T& solutionEstimate, const T *gradientEstimate, float invN) {
+        nSolutionEstimates += 1;
+        nGradientEstimates += 1;
+        update(solutionEstimate, solutionMean, solutionM2, invN);
+        for (int i = 0; i < DIM; i++) {
+            update(gradientEstimate[i], gradientMean[i], gradientM2[i], invN);
+        }
+    }
+
+    // adds solution and gradient estimates using a precomputed reciprocal table when in range
+    void addSolutionAndGradientEstimate(const T& solutionEstimate, const T *gradientEstimate,
+                                        const float *invNTable, int invNTableSize) {
+        nSolutionEstimates += 1;
+        nGradientEstimates += 1;
+        float invSolN = nSolutionEstimates < invNTableSize ?
+                        invNTable[nSolutionEstimates] :
+                        1.0f/static_cast<float>(nSolutionEstimates);
+        float invGradN = (nGradientEstimates == nSolutionEstimates) ? invSolN :
+                         (nGradientEstimates < invNTableSize ?
+                          invNTable[nGradientEstimates] :
+                          1.0f/static_cast<float>(nGradientEstimates));
+        update(solutionEstimate, solutionMean, solutionM2, invSolN);
+        for (int i = 0; i < DIM; i++) {
+            update(gradientEstimate[i], gradientMean[i], gradientM2[i], invGradN);
         }
     }
 
@@ -378,11 +421,15 @@ public:
 
 protected:
     // updates statistics
-    void update(const T& estimate, T& mean, T& M2, int N) {
+    void update(const T& estimate, T& mean, T& M2, float invN) {
         T delta = estimate - mean;
-        mean += delta/N;
+        mean += delta*invN;
         T delta2 = estimate - mean;
         M2 += delta*delta2;
+    }
+
+    void update(const T& estimate, T& mean, T& M2, int N) {
+        update(estimate, mean, M2, 1.0f/static_cast<float>(N));
     }
 
     // members
